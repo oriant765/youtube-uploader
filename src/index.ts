@@ -1,5 +1,5 @@
 import http from "node:http";
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { createDecipheriv } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,7 +77,7 @@ async function claimJob(): Promise<Job | null> {
         WHERE j.status = 'queued' AND j.scheduled_at <= now()
           AND j.attempts < j.max_attempts
         ORDER BY j.scheduled_at, j.created_at
-        FOR UPDATE OF j SKIP LOCKED LIMIT 1`
+        LIMIT 1 FOR UPDATE OF j SKIP LOCKED`
     );
     const job = result.rows[0];
     if (!job) {
