@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { unzipSync, strFromU8 } from "fflate";
+import { unzipSync } from "fflate";
 
 type Item = { name: string; size: number; status: string };
 const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mpeg", ".mpg", ".avi", ".wmv", ".3gp", ".mkv"]);
@@ -53,11 +53,11 @@ export default function ZipUploader() {
         setItems(current => current.map((item, index) => index === i ? { ...item, status: "Загрузка в хранилище…" } : item));
         const presign = await fetch("/api/uploads/presign", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ filename, contentType: "video/mp4", size: data.length })
+          body: JSON.stringify({ filename, contentType: "application/octet-stream", size: data.length })
         });
         const signed = await presign.json();
         if (!presign.ok) throw new Error(signed.error || "Не удалось подготовить загрузку.");
-        const put = await fetch(signed.uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: new Blob([data], { type: "video/mp4" }) });
+        const put = await fetch(signed.uploadUrl, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: new Blob([data as BlobPart], { type: "application/octet-stream" }) });
         if (!put.ok) throw new Error(`Ошибка передачи файла ${filename} в хранилище (${put.status}).`);
         const complete = await fetch("/api/uploads/complete", {
           method: "POST", headers: { "content-type": "application/json" },
