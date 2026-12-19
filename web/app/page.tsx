@@ -1,6 +1,15 @@
 import { auth, signIn, signOut } from "@/auth";
+import { revalidatePath } from "next/cache";
 import { pool } from "@/lib/db";
 import ThemeToggle from "@/components/theme-toggle";
+
+async function disconnectYouTube() {
+ "use server";
+ const session = await auth();
+ if (!session?.user?.id) return;
+ await pool.query("DELETE FROM youtube_accounts WHERE user_id=$1", [session.user.id]);
+ revalidatePath("/");
+}
 
 export default async function Home(){
  const session=await auth();
@@ -19,7 +28,7 @@ export default async function Home(){
    <section className="hero"><div className="eyebrow"><span className="dot"/> ORIANT · VIDEO WORKFLOW</div>
     {session?.user?<><h1>С возвращением,<br/>{session.user.name??"пользователь"}.</h1><p>Твой аккаунт GitHub подключён. Следующий шаг — авторизовать YouTube-канал.</p></>:<><h1>Видео. Публикации.<br/>Под твоим контролем.</h1><p>Подготовка и публикация видео на YouTube в одном месте. Подключай собственный канал, управляй очередью и планируй публикации.</p></>}
    </section>
-   <section className="hero-panel">{session?.user?connectedChannel?<><h2>YouTube подключён</h2><p>Канал <strong>{connectedChannel}</strong> успешно связан с твоим аккаунтом.</p><div className="eyebrow"><span className="dot"/> ПОДКЛЮЧЕНИЕ АКТИВНО</div></>:<><h2>Подключение YouTube</h2><p>Авторизуй свой Google-аккаунт, чтобы связать личный YouTube-канал с сервисом.</p><a className="btn primary" href="/api/youtube/connect">Подключить YouTube</a></>:<><h2>Начни со своего аккаунта</h2><p>Войди через GitHub. После входа можно будет подключить отдельный YouTube-канал. Данные разных пользователей разделены.</p><form action={async()=>{"use server";await signIn("github");}}><button className="btn primary">Войти через GitHub</button></form></>}</section>
+   <section className="hero-panel">{session?.user?connectedChannel?<><h2>YouTube подключён</h2><p>Канал <strong>{connectedChannel}</strong> успешно связан с твоим аккаунтом.</p><div className="eyebrow"><span className="dot"/> ПОДКЛЮЧЕНИЕ АКТИВНО</div><form action={disconnectYouTube}><button className="btn">Отключить YouTube</button></form></>:<><h2>Подключение YouTube</h2><p>Авторизуй свой Google-аккаунт, чтобы связать личный YouTube-канал с сервисом.</p><a className="btn primary" href="/api/youtube/connect">Подключить YouTube</a></>:<><h2>Начни со своего аккаунта</h2><p>Войди через GitHub. После входа можно будет подключить отдельный YouTube-канал. Данные разных пользователей разделены.</p><form action={async()=>{"use server";await signIn("github");}}><button className="btn primary">Войти через GitHub</button></form></>}</section>
   </main>
   <footer><span>© ORIANT · YOUTUBE UPLOADER</span></footer>
  </div>;
