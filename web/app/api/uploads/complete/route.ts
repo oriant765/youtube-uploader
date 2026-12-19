@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
   const scheduledAt = typeof body?.scheduledAt === "string" ? new Date(body.scheduledAt) : null;
   if (!key.startsWith(`uploads/${session.user.id}/`) || !filename || filename.length > 240 ||
       !scheduledAt || !Number.isFinite(scheduledAt.getTime()) ||
-      scheduledAt.getTime() < Date.now() - 60000 ||
+      scheduledAt.getTime() < Date.now() - 366 * 24 * 60 * 60 * 1000 ||
       scheduledAt.getTime() > Date.now() + 366 * 24 * 60 * 60 * 1000) {
     return NextResponse.json({ error: "Некорректные данные загрузки или время публикации." }, { status: 400 });
   }
