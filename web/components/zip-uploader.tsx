@@ -2,6 +2,13 @@
 
 import { useRef, useState } from "react";
 
+async function readJsonResponse(response: Response) {
+  const text = await response.text();
+  if (!text) throw new Error(`Сервер вернул пустой ответ (HTTP ${response.status}). Проверь деплой и логи API.`);
+  try { return JSON.parse(text) as Record<string, unknown>; }
+  catch { throw new Error(`Сервер вернул некорректный ответ (HTTP ${response.status}): ${text.slice(0, 180)}`); }
+}
+
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} КБ`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
@@ -107,7 +114,7 @@ export default function ZipUploader() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ archiveName: file.name, schedule: schedule.map(date => date.toISOString()) })
       });
-      const projectData = await projectResponse.json();
+      const projectData = await readJsonResponse(projectResponse);
       if (!projectResponse.ok) throw new Error(projectData.error || "Не удалось создать проект.");
       projectId = projectData.projectId as string;
 
@@ -116,10 +123,11 @@ export default function ZipUploader() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectId, size: file.size })
       });
-      const signed = await presign.json();
+      const signed = await readJsonResponse(presign);
       if (!presign.ok) throw new Error(signed.error || "Не удалось подготовить загрузку архива.");
 
       setPhase("Загружаем ZIP-архив в Hugging Face Storage…");
+      if (typeof signed.uploadUrl !== "string" || typeof signed.key !== "string") throw new Error("Сервер не вернул ссылку для загрузки архива.");
       await uploadArchive(signed.uploadUrl, file, (loaded, total) => {
         setSentBytes(loaded);
         setTotalBytes(total);
@@ -133,7 +141,7 @@ export default function ZipUploader() {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectId, key: signed.key })
       });
-      const result = await complete.json();
+      const result = await readJsonResponse(complete);
       if (!complete.ok) throw new Error(result.error || "Архив загружен, но не удалось передать его Worker.");
       setPhase("Worker распаковывает архив и отправляет видео в хранилище.");
       setMessage(`Архив «${file.name}» полностью загружен. Теперь Worker распаковывает видео на сервере и добавляет их в очередь.`);
