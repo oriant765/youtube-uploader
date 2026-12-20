@@ -42,6 +42,7 @@ const s3 = new S3Client({
 
 type Job = {
   id: string;
+  project_id: string | null;
   youtube_account_id: string;
   storage_key: string;
   original_filename: string;
@@ -90,6 +91,7 @@ async function claimJob(): Promise<Job | null> {
         WHERE id=$1`,
       [job.id]
     );
+    if (job.project_id) await client.query("UPDATE upload_projects SET stage = $2, updated_at = now() WHERE id = $1", [job.project_id, "publishing"]);
     await client.query("COMMIT");
     return job;
   } catch (error) {
@@ -149,6 +151,7 @@ async function handleJob(job: Job) {
         completed_at=now(), locked_at=NULL, last_error=NULL, updated_at=now() WHERE id=$1`,
       [job.id, videoId]
     );
+    if (job.project_id) await pool.query("UPDATE upload_projects p SET stage = CASE WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$2) THEN $3 WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$4) THEN $5 ELSE $6 END, updated_at=now() WHERE p.id=$1", [job.project_id, "processing", "publishing", "queued", "queued", "completed"]);
     log.info({ jobId: job.id, videoId }, "Upload completed");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -157,6 +160,7 @@ async function handleJob(job: Job) {
       `UPDATE upload_jobs SET status=$2, last_error=$3, locked_at=NULL, updated_at=now() WHERE id=$1`,
       [job.id, terminal ? "failed" : "queued", message.slice(0, 4000)]
     );
+    if (job.project_id) await pool.query("UPDATE upload_projects SET stage=$2, last_error=$3, updated_at=now() WHERE id=$1", [job.project_id, terminal ? "failed" : "queued", message.slice(0, 4000)]);
     log.error({ jobId: job.id, terminal, error: message }, "Upload failed");
   } finally {
     if (temp) await rm(temp.dir, { recursive: true, force: true });
