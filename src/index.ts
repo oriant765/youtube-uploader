@@ -224,7 +224,8 @@ function isVideoEntry(entry: yauzl.Entry) {
 
 function safeFilename(name: string) {
   const base = name.split(/[\\/]/).pop() || "video.bin";
-  return base.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 180) || "video.bin";
+  // Preserve Unicode letters, digits and YouTube title punctuation (including #).
+  return base.replace(/[^\p{L}\p{N}._ #()-]/gu, "_").slice(0, 180) || "video.bin";
 }
 
 async function handleArchive(project: ArchiveProject) {
