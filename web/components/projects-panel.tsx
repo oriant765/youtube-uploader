@@ -6,10 +6,12 @@ type Video = { id: string; title: string; status: string; scheduledAt: string; v
 type Project = { id: string; archive_name: string; stage: string; total_videos: number; uploaded_videos: number; last_error?: string | null; created_at: string; videos: Video[] };
 
 const stages = [
-  ["extracting", "Распаковка архива"],
-  ["uploading", "Загрузка видео в хранилище"],
-  ["queued", "Подготовка очереди"],
-  ["publishing", "Публикация на YouTube"],
+  ["archive_uploading", "Загрузка ZIP"],
+  ["extracting", "Архив получен"],
+  ["unpacking", "Распаковка"],
+  ["uploading", "Видео в хранилище"],
+  ["queued", "Очередь готова"],
+  ["publishing", "Публикация"],
   ["completed", "Завершено"]
 ] as const;
 
@@ -61,7 +63,7 @@ export default function ProjectsPanel() {
         return <article className="project-card" key={project.id}>
           <div className="project-card-top">
             <div className="project-name"><strong>{project.archive_name}</strong><small>{when(project.created_at)} · {project.total_videos || videos.length} видео</small></div>
-            <span className={`project-state ${project.stage === "failed" ? "is-error" : project.stage === "completed" ? "is-done" : ""}`}>{project.stage === "failed" ? "Ошибка" : project.stage === "completed" ? "Завершено" : project.stage === "publishing" ? "Публикация" : project.stage === "queued" ? "В очереди" : "Обработка"}</span>
+            <span className={`project-state ${project.stage === "failed" ? "is-error" : project.stage === "completed" ? "is-done" : ""}`}>{project.stage === "failed" ? "Ошибка" : project.stage === "completed" ? "Завершено" : project.stage === "archive_uploading" ? "Загрузка архива" : project.stage === "extracting" ? "Архив загружен" : project.stage === "unpacking" ? "Распаковка" : project.stage === "publishing" ? "Публикация" : project.stage === "queued" ? "В очереди" : project.stage === "uploading" ? "Сохранение видео" : "Обработка"}</span>
           </div>
           <div className="project-steps">
             {stages.map(([key, title], index) => {
@@ -74,7 +76,7 @@ export default function ProjectsPanel() {
           </div>
           <div className="project-progress-line"><span style={{ width: `${project.total_videos ? Math.round((done / project.total_videos) * 100) : project.stage === "completed" ? 100 : 0}%` }}/></div>
           <div className="project-summary">
-            <span>{project.uploaded_videos} из {project.total_videos || videos.length} загружено в хранилище · {done} опубликовано</span>
+            <span>{project.total_videos ? `${project.uploaded_videos} из ${project.total_videos} видео сохранено в хранилище` : project.stage === "archive_uploading" ? "Загрузка ZIP-архива в хранилище" : "Подготовка списка видео"} · {done} опубликовано</span>
             {nextVideo && <span>Следующее: <strong>{nextVideo.title}</strong> · {nextVideo.status === "processing" ? "сейчас" : when(nextVideo.scheduledAt)}</span>}
           </div>
           {project.last_error && <p className="project-error">{project.last_error}</p>}
