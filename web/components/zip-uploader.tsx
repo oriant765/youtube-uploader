@@ -115,7 +115,7 @@ export default function ZipUploader() {
         body: JSON.stringify({ archiveName: file.name, schedule: schedule.map(date => date.toISOString()) })
       });
       const projectData = await readJsonResponse(projectResponse);
-      if (!projectResponse.ok) throw new Error(projectData.error || "Не удалось создать проект.");
+      if (!projectResponse.ok) throw new Error(typeof projectData.error === "string" ? projectData.error : "Не удалось создать проект.");
       projectId = projectData.projectId as string;
 
       setPhase("Получаем защищённую ссылку на загрузку…");
@@ -124,7 +124,7 @@ export default function ZipUploader() {
         body: JSON.stringify({ projectId, size: file.size })
       });
       const signed = await readJsonResponse(presign);
-      if (!presign.ok) throw new Error(signed.error || "Не удалось подготовить загрузку архива.");
+      if (!presign.ok) throw new Error(typeof signed.error === "string" ? signed.error : "Не удалось подготовить загрузку архива.");
 
       setPhase("Загружаем ZIP-архив в Hugging Face Storage…");
       if (typeof signed.uploadUrl !== "string" || typeof signed.key !== "string") throw new Error("Сервер не вернул ссылку для загрузки архива.");
@@ -142,7 +142,7 @@ export default function ZipUploader() {
         body: JSON.stringify({ projectId, key: signed.key })
       });
       const result = await readJsonResponse(complete);
-      if (!complete.ok) throw new Error(result.error || "Архив загружен, но не удалось передать его Worker.");
+      if (!complete.ok) throw new Error(typeof result.error === "string" ? result.error : "Архив загружен, но не удалось передать его Worker.");
       setPhase("Worker распаковывает архив и отправляет видео в хранилище.");
       setMessage(`Архив «${file.name}» полностью загружен. Теперь Worker распаковывает видео на сервере и добавляет их в очередь.`);
     } catch (error) {
