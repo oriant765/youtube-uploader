@@ -2,6 +2,10 @@ import http from "node:http";
 import { createReadStream, createWriteStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createDecipheriv, createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -310,6 +314,37 @@ async function handleArchive(project: ArchiveProject) {
   }
 }
 
+async function prepareForShorts(inputFile: string, dir: string): Promise<string> {
+  const probe = await execFileAsync("ffprobe", [
+    "-v", "error", "-select_streams", "v:0",
+    "-show_entries", "stream=width,height", "-of", "json", inputFile
+  ], { encoding: "utf8", maxBuffer: 1024 * 1024 });
+  const metadata = JSON.parse(probe.stdout) as { streams?: Array<{ width?: number; height?: number }> };
+  const stream = metadata.streams?.[0];
+  const width = Number(stream?.width);
+  const height = Number(stream?.height);
+  if (!width || !height) throw new Error("Не удалось определить разрешение видео.");
+
+  const aspect = width / height;
+  if (Math.abs(aspect - (9 / 16)) < 0.01) {
+    log.info({ width, height }, "Video is already 9:16; conversion skipped");
+    return inputFile;
+  }
+
+  const outputFile = join(dir, "shorts-9x16.mp4");
+  log.info({ width, height, outputFile }, "Converting video to vertical 9:16 with blurred background");
+  await execFileAsync("ffmpeg", [
+    "-y", "-i", inputFile,
+    "-filter_complex",
+    "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:10[bgblur];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[foreground];[bgblur][foreground]overlay=(W-w)/2:(H-h)/2,setsar=1[v]",
+    "-map", "[v]", "-map", "0:a?",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+    "-movflags", "+faststart", outputFile
+  ], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+  return outputFile;
+}
+
 async function upload(job: Job, file: string): Promise<string> {
   const auth = new google.auth.OAuth2(env("YOUTUBE_CLIENT_ID"), env("YOUTUBE_CLIENT_SECRET"));
   auth.setCredentials({ refresh_token: refreshToken(job) });
@@ -336,7 +371,8 @@ async function handleJob(job: Job) {
   try {
     log.info({ jobId: job.id, key: job.storage_key }, "Starting upload");
     temp = await fetchObject(job.storage_key);
-    const videoId = await upload(job, temp.file);
+    const preparedFile = await prepareForShorts(temp.file, temp.dir);
+    const videoId = await upload(job, preparedFile);
     await pool.query(
       `UPDATE upload_jobs SET status='uploaded', youtube_video_id=$2,
         completed_at=now(), locked_at=NULL, last_error=NULL, updated_at=now() WHERE id=$1`,
