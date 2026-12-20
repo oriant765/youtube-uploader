@@ -1,11 +1,15 @@
 import http from "node:http";
 import { createReadStream, createWriteStream } from "node:fs";
-import { createDecipheriv } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { createDecipheriv, createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { S3Client, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand
+} from "@aws-sdk/client-s3";
+import yauzl from "yauzl";
 import { google } from "googleapis";
 import pg from "pg";
 import pino from "pino";
@@ -28,6 +32,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 
+const bucket = env("HF_S3_BUCKET", "youtube-uploader-storage");
 const s3 = new S3Client({
   endpoint: env("HF_S3_ENDPOINT", "https://oriant765002.s3.hf.co"),
   region: env("HF_S3_REGION", "us-east-1"),
@@ -57,6 +62,18 @@ type Job = {
   token_iv: string;
   token_tag: string;
 };
+type ArchiveProject = {
+  id: string;
+  user_id: string;
+  archive_name: string;
+  archive_storage_key: string;
+  archive_schedule: string[] | null;
+};
+const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mpeg", ".mpg", ".avi", ".wmv", ".3gp", ".mkv"]);
+const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024;
+const MAX_EXTRACTED_BYTES = 5 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 10000;
+const MAX_VIDEO_COUNT = 1000;
 
 function refreshToken(job: Job): string {
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey, Buffer.from(job.token_iv, "base64"));
@@ -65,6 +82,37 @@ function refreshToken(job: Job): string {
     decipher.update(Buffer.from(job.refresh_token_encrypted, "base64")),
     decipher.final()
   ]).toString("utf8");
+}
+
+async function claimArchive(): Promise<ArchiveProject | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<ArchiveProject>(
+      `SELECT id, user_id, archive_name, archive_storage_key, archive_schedule
+         FROM upload_projects
+        WHERE archive_storage_key IS NOT NULL
+          AND (stage = 'extracting' OR (stage = 'unpacking' AND updated_at < now() - interval '30 minutes'))
+        ORDER BY created_at
+        LIMIT 1 FOR UPDATE SKIP LOCKED`
+    );
+    const project = result.rows[0];
+    if (!project) {
+      await client.query("COMMIT");
+      return null;
+    }
+    await client.query(
+      "UPDATE upload_projects SET stage='unpacking', updated_at=now(), last_error=NULL WHERE id=$1",
+      [project.id]
+    );
+    await client.query("COMMIT");
+    return project;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function claimJob(): Promise<Job | null> {
@@ -104,18 +152,160 @@ async function claimJob(): Promise<Job | null> {
 
 async function fetchObject(key: string) {
   const dir = await mkdtemp(join(tmpdir(), "yt-upload-"));
-  const file = join(dir, "media.bin");
+  const file = join(dir, "archive.zip");
   try {
-    const response = await s3.send(new GetObjectCommand({
-      Bucket: env("HF_S3_BUCKET", "youtube-uploader-storage"),
-      Key: key
-    }));
+    const response = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     if (!response.Body) throw new Error("Hugging Face Storage returned an empty object");
     await pipeline(response.Body as NodeJS.ReadableStream, createWriteStream(file));
     return { dir, file };
   } catch (error) {
     await rm(dir, { recursive: true, force: true });
     throw error;
+  }
+}
+
+function listZipEntries(file: string): Promise<{ zipfile: yauzl.ZipFile; entries: yauzl.Entry[] }> {
+  return new Promise((resolve, reject) => {
+    yauzl.open(file, { lazyEntries: true, autoClose: false, validateEntrySizes: true }, (error, zipfile) => {
+      if (error || !zipfile) {
+        reject(error ?? new Error("Не удалось открыть ZIP-архив."));
+        return;
+      }
+      const entries: yauzl.Entry[] = [];
+      let settled = false;
+      zipfile.on("error", error => {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      });
+      zipfile.on("entry", entry => {
+        entries.push(entry);
+        if (entries.length > MAX_ARCHIVE_ENTRIES) {
+          settled = true;
+          zipfile.close();
+          reject(new Error(`В архиве слишком много элементов (максимум ${MAX_ARCHIVE_ENTRIES}).`));
+          return;
+        }
+        zipfile.readEntry();
+      });
+      zipfile.once("end", () => {
+        if (!settled) {
+          settled = true;
+          resolve({ zipfile, entries });
+        }
+      });
+      zipfile.readEntry();
+    });
+  });
+}
+
+function extractZipEntry(zipfile: yauzl.ZipFile, entry: yauzl.Entry, destination: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    zipfile.openReadStream(entry, (error, stream) => {
+      if (error || !stream) {
+        reject(error ?? new Error("Не удалось прочитать видео из архива."));
+        return;
+      }
+      pipeline(stream, createWriteStream(destination)).then(() => resolve(), reject);
+    });
+  });
+}
+
+function isVideoEntry(entry: yauzl.Entry) {
+  const name = entry.fileName;
+  if (!name || name.endsWith("/") || name.startsWith("__MACOSX/") ||
+      name.split(/[\\/]/).some(part => part.startsWith("."))) return false;
+  const unixType = (entry.externalFileAttributes >>> 16) & 0o170000;
+  if (unixType === 0o120000) return false;
+  const dot = name.toLowerCase().lastIndexOf(".");
+  return dot >= 0 && VIDEO_EXTENSIONS.has(name.toLowerCase().slice(dot));
+}
+
+function safeFilename(name: string) {
+  const base = name.split(/[\\/]/).pop() || "video.bin";
+  return base.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 180) || "video.bin";
+}
+
+async function handleArchive(project: ArchiveProject) {
+  let temp: { dir: string; file: string } | undefined;
+  let zipfile: yauzl.ZipFile | undefined;
+  try {
+    log.info({ projectId: project.id, key: project.archive_storage_key }, "Downloading ZIP archive");
+    temp = await fetchObject(project.archive_storage_key);
+    const archiveInfo = await stat(temp.file);
+    if (archiveInfo.size > MAX_ARCHIVE_BYTES) throw new Error("ZIP-архив превышает лимит 2 ГБ.");
+
+    const listed = await listZipEntries(temp.file);
+    zipfile = listed.zipfile;
+    const videos = listed.entries.filter(isVideoEntry);
+    if (!videos.length) throw new Error("В архиве не найдено поддерживаемых видеофайлов.");
+    if (videos.length > MAX_VIDEO_COUNT) throw new Error(`В архиве больше ${MAX_VIDEO_COUNT} видео — раздели его на несколько архивов.`);
+    const extractedBytes = videos.reduce((sum, entry) => sum + entry.uncompressedSize, 0);
+    if (extractedBytes > MAX_EXTRACTED_BYTES) throw new Error("Суммарный размер распакованных видео превышает 5 ГБ.");
+
+    const account = await pool.query("SELECT id FROM youtube_accounts WHERE user_id=$1 LIMIT 1", [project.user_id]);
+    if (!account.rows[0]) throw new Error("YouTube-канал больше не подключён.");
+
+    await pool.query(
+      "UPDATE upload_projects SET stage='uploading', total_videos=$2, uploaded_videos=(SELECT count(*) FROM upload_jobs WHERE project_id=$1), updated_at=now() WHERE id=$1",
+      [project.id, videos.length]
+    );
+
+    for (let index = 0; index < videos.length; index++) {
+      const entry = videos[index];
+      const extractedFile = join(temp.dir, `video-${index}.bin`);
+      await extractZipEntry(zipfile, entry, extractedFile);
+      const fileInfo = await stat(extractedFile);
+      if (fileInfo.size !== entry.uncompressedSize) throw new Error(`Размер файла ${entry.fileName} не совпадает с размером в ZIP.`);
+
+      const filename = safeFilename(entry.fileName);
+      const entryHash = createHash("sha256").update(entry.fileName).digest("hex");
+      const key = `uploads/${project.user_id}/${project.id}/videos/${entryHash}-${filename}`;
+      await s3.send(new PutObjectCommand({
+        Bucket: bucket, Key: key, Body: createReadStream(extractedFile),
+        ContentLength: fileInfo.size, ContentType: "application/octet-stream"
+      }));
+
+      const title = filename.replace(/\.[^.]+$/, "").trim().slice(0, 100) || "Видео";
+      const scheduledAt = project.archive_schedule?.[index] ?? new Date().toISOString();
+      const inserted = await pool.query(
+        `INSERT INTO upload_jobs
+          (user_id, youtube_account_id, storage_key, original_filename, title, description,
+           privacy_status, category_id, status, scheduled_at, project_id, archive_entry_key)
+         VALUES ($1,$2,$3,$4,$5,'','private','20','queued',$6,$7,$8)
+         ON CONFLICT (project_id, archive_entry_key) WHERE archive_entry_key IS NOT NULL DO NOTHING
+         RETURNING id`,
+        [project.user_id, account.rows[0].id, key, filename, title, scheduledAt, project.id, entry.fileName]
+      );
+      if (inserted.rowCount) {
+        await pool.query(
+          "UPDATE upload_projects SET uploaded_videos=(SELECT count(*) FROM upload_jobs WHERE project_id=$1), updated_at=now() WHERE id=$1",
+          [project.id]
+        );
+      }
+      await rm(extractedFile, { force: true });
+      log.info({ projectId: project.id, index: index + 1, total: videos.length, filename }, "Archive video stored");
+    }
+
+    await pool.query(
+      "UPDATE upload_projects SET stage='queued', total_videos=$2, uploaded_videos=(SELECT count(*) FROM upload_jobs WHERE project_id=$1), last_error=NULL, updated_at=now() WHERE id=$1",
+      [project.id, videos.length]
+    );
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: project.archive_storage_key }));
+    log.info({ projectId: project.id, videos: videos.length }, "Archive extraction completed");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await pool.query(
+      "UPDATE upload_projects SET stage='failed', last_error=$2, updated_at=now() WHERE id=$1",
+      [project.id, message.slice(0, 4000)]
+    );
+    log.error({ projectId: project.id, error: message }, "Archive processing failed");
+  } finally {
+    if (zipfile) {
+      try { zipfile.close(); } catch { /* already closed */ }
+    }
+    if (temp) await rm(temp.dir, { recursive: true, force: true });
   }
 }
 
@@ -151,16 +341,22 @@ async function handleJob(job: Job) {
         completed_at=now(), locked_at=NULL, last_error=NULL, updated_at=now() WHERE id=$1`,
       [job.id, videoId]
     );
-    if (job.project_id) await pool.query("UPDATE upload_projects p SET stage = CASE WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$2) THEN $3 WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$4) THEN $5 ELSE $6 END, updated_at=now() WHERE p.id=$1", [job.project_id, "processing", "publishing", "queued", "queued", "completed"]);
+    if (job.project_id) await pool.query(
+      "UPDATE upload_projects p SET stage = CASE WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$2) THEN $3 WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$4) THEN $5 ELSE $6 END, updated_at=now() WHERE p.id=$1",
+      [job.project_id, "processing", "publishing", "queued", "queued", "completed"]
+    );
     log.info({ jobId: job.id, videoId }, "Upload completed");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const terminal = job.attempts + 1 >= Math.min(job.max_attempts, Number(process.env.MAX_ATTEMPTS ?? 5));
     await pool.query(
-      `UPDATE upload_jobs SET status=$2, last_error=$3, locked_at=NULL, updated_at=now() WHERE id=$1`,
+      "UPDATE upload_jobs SET status=$2, last_error=$3, locked_at=NULL, updated_at=now() WHERE id=$1",
       [job.id, terminal ? "failed" : "queued", message.slice(0, 4000)]
     );
-    if (job.project_id) await pool.query("UPDATE upload_projects SET stage=$2, last_error=$3, updated_at=now() WHERE id=$1", [job.project_id, terminal ? "failed" : "queued", message.slice(0, 4000)]);
+    if (job.project_id) await pool.query(
+      "UPDATE upload_projects SET stage=$2, last_error=$3, updated_at=now() WHERE id=$1",
+      [job.project_id, terminal ? "failed" : "queued", message.slice(0, 4000)]
+    );
     log.error({ jobId: job.id, terminal, error: message }, "Upload failed");
   } finally {
     if (temp) await rm(temp.dir, { recursive: true, force: true });
@@ -187,9 +383,13 @@ async function main() {
   log.info("Worker started");
   while (!stopping) {
     try {
-      const job = await claimJob();
-      if (job) await handleJob(job);
-      else await new Promise(resolve => setTimeout(resolve, Number(process.env.POLL_INTERVAL_MS ?? 5000)));
+      const archive = await claimArchive();
+      if (archive) await handleArchive(archive);
+      else {
+        const job = await claimJob();
+        if (job) await handleJob(job);
+        else await new Promise(resolve => setTimeout(resolve, Number(process.env.POLL_INTERVAL_MS ?? 5000)));
+      }
     } catch (error) {
       log.error({ error }, "Worker loop error");
       await new Promise(resolve => setTimeout(resolve, Number(process.env.POLL_INTERVAL_MS ?? 5000)));
