@@ -30,10 +30,12 @@ export default async function Home(){
    <section className="hero"><div className="eyebrow"><span className="dot"/> ORIANT · VIDEO WORKFLOW</div>
     {session?.user?<><h1>С возвращением,<br/>{session.user.name??"пользователь"}.</h1><p>Твой аккаунт GitHub подключён. Управляй пакетной публикацией видео на своём YouTube-канале.</p></>:<><h1>Видео. Публикации.<br/>Под твоим контролем.</h1><p>Подготовка и публикация видео на YouTube в одном месте. Подключай собственный канал, управляй очередью и планируй публикации.</p></>}
    </section>
-   {session?.user && connectedChannel && <section className="dashboard-section"><div className="dashboard-section-heading"><div className="eyebrow"><span className="dot"/> ACCOUNT · NEW TASK</div><h2>Аккаунт и создание задачи</h2><p>Управляй подключением YouTube и создавай новую задачу публикации.</p></div>}
+   <section className="dashboard-section">
+    {session?.user && connectedChannel && <div className="dashboard-section-heading"><div className="eyebrow"><span className="dot"/> ACCOUNT · NEW TASK</div><h2>Аккаунт и создание задачи</h2><p>Управляй подключением YouTube и создавай новую задачу публикации.</p></div>}
    <section className="hero-panel">{session?.user?connectedChannel?<><h2>YouTube подключён</h2><p>Канал <strong>{connectedChannel}</strong> успешно связан с твоим аккаунтом.</p><div className="eyebrow"><span className="dot"/> ПОДКЛЮЧЕНИЕ АКТИВНО</div><form action={disconnectYouTube}><button className="btn">Отключить YouTube</button></form></>:<><h2>Подключение YouTube</h2><p>Авторизуй свой Google-аккаунт, чтобы связать личный YouTube-канал с сервисом.</p><a className="btn primary" href="/api/youtube/connect">Подключить YouTube</a></>:<><h2>Начни со своего аккаунта</h2><p>Войди через GitHub. После входа можно будет подключить отдельный YouTube-канал. Данные разных пользователей разделены.</p><form action={async()=>{"use server";await signIn("github");}}><button className="btn primary">Войти через GitHub</button></form></>}</section>
-   {session?.user && connectedChannel && <><ZipUploader/><ProjectsPanel/></> }
-   {session?.user && connectedChannel && </section>}
+   {session?.user && connectedChannel && <ZipUploader/>}
+   </section>
+   {session?.user && connectedChannel && <ProjectsPanel/>}
   </main>
   <footer><span>© ORIANT · YOUTUBE UPLOADER</span></footer>
  </div>;
