@@ -65,7 +65,6 @@ export default function ProjectsPanel() {
           </div>
           <div className="project-steps">
             {stages.map(([key, title], index) => {
-              const skipped = key === "extracting" || key === "uploading" || key === "queued" || key === "publishing" || key === "completed";
               const isDone = project.stage === "completed" || (currentStage >= 0 && index < currentStage);
               const isCurrent = project.stage === key;
               return <div className={`project-step ${isDone ? "done" : ""} ${isCurrent ? "current" : ""} ${project.stage === "failed" && index === Math.max(0, currentStage) ? "failed" : ""}`} key={key}>
@@ -75,7 +74,7 @@ export default function ProjectsPanel() {
           </div>
           <div className="project-progress-line"><span style={{ width: `${project.total_videos ? Math.round((done / project.total_videos) * 100) : project.stage === "completed" ? 100 : 0}%` }}/></div>
           <div className="project-summary">
-            <span>{done} из {project.total_videos || videos.length} опубликовано</span>
+            <span>{project.uploaded_videos} из {project.total_videos || videos.length} загружено в хранилище · {done} опубликовано</span>
             {nextVideo && <span>Следующее: <strong>{nextVideo.title}</strong> · {nextVideo.status === "processing" ? "сейчас" : when(nextVideo.scheduledAt)}</span>}
           </div>
           {project.last_error && <p className="project-error">{project.last_error}</p>}
