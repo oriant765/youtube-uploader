@@ -55,7 +55,7 @@ function uploadArchive(url: string, file: File, onProgress: (loaded: number, tot
       if (xhr.status >= 200 && xhr.status < 300) resolve();
       else reject(new Error(`Хранилище отклонило архив (HTTP ${xhr.status}).`));
     };
-    xhr.onerror = () => reject(new Error("Не удалось передать архив в хранилище. Возможно, для Hugging Face Storage ещё не разрешён CORS для сайта."));
+    xhr.onerror = () => reject(new Error("Не удалось передать архив в хранилище. Возможно, для storage ещё не разрешён CORS для сайта."));
     xhr.onabort = () => reject(new Error("Загрузка архива отменена."));
     xhr.send(file);
   });
@@ -126,7 +126,7 @@ export default function ZipUploader() {
       const signed = await readJsonResponse(presign);
       if (!presign.ok) throw new Error(typeof signed.error === "string" ? signed.error : "Не удалось подготовить загрузку архива.");
 
-      setPhase("Загружаем ZIP-архив в Hugging Face Storage…");
+      setPhase("Загружаем ZIP-архив в storage…");
       if (typeof signed.uploadUrl !== "string" || typeof signed.key !== "string") throw new Error("Сервер не вернул ссылку для загрузки архива.");
       await uploadArchive(signed.uploadUrl, file, (loaded, total) => {
         setSentBytes(loaded);
@@ -181,6 +181,6 @@ export default function ZipUploader() {
       <div className="archive-progress-meta"><span>{formatSize(sentBytes)} из {formatSize(totalBytes)}</span><span>{totalBytes ? formatSize(Math.max(0, totalBytes - sentBytes)) + " осталось" : ""}</span></div>
     </div>}
     {message && <p className="upload-message" role="status">{message}</p>}
-    <p className="upload-hint">Архив передаётся одним файлом напрямую в Hugging Face Storage. После завершения загрузки серверный Worker распаковывает его; поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Максимум архива — 2 ГБ, суммарный размер распакованных видео — 5 ГБ.</p>
+    <p className="upload-hint">Архив передаётся одним файлом напрямую в storage. После завершения загрузки серверный Worker распаковывает его; поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Максимум архива — 2 ГБ, суммарный размер распакованных видео — 5 ГБ.</p>
   </section>;
 }
