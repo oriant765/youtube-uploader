@@ -1,19 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { unzipSync } from "fflate";
 
-type Item = { name: string; size: number; status: string; scheduledAt?: string };
-const VIDEO_EXTENSIONS = new Set([".mp4", ".mov", ".m4v", ".webm", ".mpeg", ".mpg", ".avi", ".wmv", ".3gp", ".mkv"]);
-
-function isVideo(name: string) {
-  const lower = name.toLowerCase();
-  const dot = lower.lastIndexOf(".");
-  return dot >= 0 && VIDEO_EXTENSIONS.has(lower.slice(dot));
-}
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} КБ`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} ГБ`;
 }
 function toLocalInputValue(date: Date) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -44,13 +36,32 @@ function buildSchedule(count: number, firstAt: Date, intervalMinutes: number, qu
   }
   return result;
 }
+function uploadArchive(url: string, file: File, onProgress: (loaded: number, total: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", "application/zip");
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) onProgress(event.loaded, event.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`Хранилище отклонило архив (HTTP ${xhr.status}).`));
+    };
+    xhr.onerror = () => reject(new Error("Не удалось передать архив в хранилище. Возможно, для Hugging Face Storage ещё не разрешён CORS для сайта."));
+    xhr.onabort = () => reject(new Error("Загрузка архива отменена."));
+    xhr.send(file);
+  });
+}
 
 export default function ZipUploader() {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState(0);
+  const [sentBytes, setSentBytes] = useState(0);
+  const [totalBytes, setTotalBytes] = useState(0);
+  const [phase, setPhase] = useState("");
   const [startAt, setStartAt] = useState(() => toLocalInputValue(new Date(Date.now() + 5 * 60000)));
   const [intervalMinutes, setIntervalMinutes] = useState("60");
   const [quietEnabled, setQuietEnabled] = useState(true);
@@ -61,8 +72,10 @@ export default function ZipUploader() {
   async function handleFile(file?: File) {
     if (!file) return;
     setMessage("");
-    setItems([]);
     setProgress(0);
+    setSentBytes(0);
+    setTotalBytes(file.size);
+    setPhase("");
     if (!file.name.toLowerCase().endsWith(".zip")) {
       setMessage("Выбери ZIP-архив.");
       return;
@@ -88,69 +101,58 @@ export default function ZipUploader() {
     setBusy(true);
     let projectId: string | null = null;
     try {
+      setPhase("Подготавливаем проект и расписание…");
+      const schedule = buildSchedule(1000, firstAt, interval, quietEnabled, quietStart, quietEnd);
       const projectResponse = await fetch("/api/projects", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ archiveName: file.name })
+        body: JSON.stringify({ archiveName: file.name, schedule: schedule.map(date => date.toISOString()) })
       });
       const projectData = await projectResponse.json();
       if (!projectResponse.ok) throw new Error(projectData.error || "Не удалось создать проект.");
       projectId = projectData.projectId as string;
-      const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
-      const videos = Object.entries(archive).filter(([name, data]) =>
-        !name.endsWith("/") && !name.startsWith("__MACOSX/") && !name.split("/").some(part => part.startsWith(".")) &&
-        isVideo(name) && data.length > 0
-      );
-      if (!videos.length) throw new Error("В архиве не найдено видео. Поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV.");
-      const totalBytes = videos.reduce((sum, [, data]) => sum + data.length, 0);
-      if (totalBytes > 5 * 1024 * 1024 * 1024) throw new Error("Суммарный размер распакованных видео больше 5 ГБ.");
-      await fetch("/api/projects", {
-        method: "PATCH", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId, stage: "uploading", totalVideos: videos.length })
+
+      setPhase("Получаем защищённую ссылку на загрузку…");
+      const presign = await fetch("/api/uploads/archive/presign", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, size: file.size })
       });
-      const schedule = buildSchedule(videos.length, firstAt, interval, quietEnabled, quietStart, quietEnd);
-      setItems(videos.map(([name, data], index) => ({
-        name: name.split("/").pop() || name,
-        size: data.length,
-        status: "Ожидает",
-        scheduledAt: schedule[index].toISOString()
-      })));
-      for (let i = 0; i < videos.length; i++) {
-        const [path, data] = videos[i];
-        const filename = path.split("/").pop() || path;
-        setItems(current => current.map((item, index) => index === i ? { ...item, status: "Загрузка в хранилище…" } : item));
-        const presign = await fetch("/api/uploads/presign", {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ filename, contentType: "application/octet-stream", size: data.length })
-        });
-        const signed = await presign.json();
-        if (!presign.ok) throw new Error(signed.error || "Не удалось подготовить загрузку.");
-        const put = await fetch(signed.uploadUrl, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: new Blob([data as BlobPart], { type: "application/octet-stream" }) });
-        if (!put.ok) throw new Error(`Ошибка передачи файла ${filename} в хранилище (${put.status}).`);
-        const complete = await fetch("/api/uploads/complete", {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key: signed.key, filename, scheduledAt: schedule[i].toISOString(), projectId })
-        });
-        const result = await complete.json();
-        if (!complete.ok) throw new Error(result.error || `Не удалось добавить ${filename} в очередь.`);
-        setItems(current => current.map((item, index) => index === i ? { ...item, status: "Добавлено в очередь" } : item));
-        setProgress(Math.round(((i + 1) / videos.length) * 100));
-      }
-      setMessage(`Готово: ${videos.length} видео добавлено в очередь по расписанию.`);
+      const signed = await presign.json();
+      if (!presign.ok) throw new Error(signed.error || "Не удалось подготовить загрузку архива.");
+
+      setPhase("Загружаем ZIP-архив в Hugging Face Storage…");
+      await uploadArchive(signed.uploadUrl, file, (loaded, total) => {
+        setSentBytes(loaded);
+        setTotalBytes(total);
+        setProgress(Math.min(100, Math.round((loaded / total) * 100)));
+      });
+
+      setProgress(100);
+      setSentBytes(file.size);
+      setPhase("Архив сохранён. Передаём его Worker для распаковки…");
+      const complete = await fetch("/api/uploads/archive/complete", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, key: signed.key })
+      });
+      const result = await complete.json();
+      if (!complete.ok) throw new Error(result.error || "Архив загружен, но не удалось передать его Worker.");
+      setPhase("Worker распаковывает архив и отправляет видео в хранилище.");
+      setMessage(`Архив «${file.name}» полностью загружен. Теперь Worker распаковывает видео на сервере и добавляет их в очередь.`);
     } catch (error) {
       if (projectId) {
         await fetch("/api/projects", {
           method: "PATCH", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ projectId, stage: "failed", error: error instanceof Error ? error.message : "Не удалось обработать архив." })
+          body: JSON.stringify({ projectId, stage: "failed", error: error instanceof Error ? error.message : "Не удалось загрузить архив." })
         }).catch(() => undefined);
       }
-      setMessage(error instanceof Error ? error.message : "Не удалось обработать архив.");
+      setPhase("");
+      setMessage(error instanceof Error ? error.message : "Не удалось загрузить архив.");
     } finally {
       setBusy(false);
     }
   }
 
   return <section className="upload-panel">
-    <div className="upload-heading"><div><div className="eyebrow"><span className="dot"/> ПАКЕТНАЯ ПУБЛИКАЦИЯ</div><h2>Загрузка видео из ZIP</h2><p>Загрузи один архив — каждый видеофайл станет отдельной публикацией. Название берётся из имени файла.</p></div></div>
+    <div className="upload-heading"><div><div className="eyebrow"><span className="dot"/> ПАКЕТНАЯ ПУБЛИКАЦИЯ</div><h2>Загрузка видео из ZIP</h2><p>Загрузи архив целиком. Он сохранится в хранилище, а Worker распакует его на сервере и подготовит видео к публикации.</p></div></div>
     <div className="schedule-settings">
       <div className="schedule-title"><strong>Расписание публикаций</strong><span>Часовой пояс: {timezone}</span></div>
       <label className="schedule-field"><span>Когда начать</span><input type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} disabled={busy}/></label>
@@ -163,11 +165,14 @@ export default function ZipUploader() {
     </div>
     <input ref={inputRef} type="file" accept=".zip,application/zip" hidden disabled={busy} onChange={event => handleFile(event.target.files?.[0])}/>
     <button className="drop-zone" type="button" disabled={busy} onClick={() => inputRef.current?.click()}>
-      <span className="drop-icon">ZIP</span><strong>{busy ? "Обрабатываем архив…" : "Выбрать ZIP-архив"}</strong><span>Нажми, чтобы выбрать файл · до 2 ГБ</span>
+      <span className="drop-icon">ZIP</span><strong>{busy ? "Загружаем архив…" : "Выбрать ZIP-архив"}</strong><span>Нажми, чтобы выбрать файл · до 2 ГБ</span>
     </button>
-    {busy && <div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }}/></div>}
+    {(busy || progress > 0) && <div className="archive-upload-progress">
+      <div className="archive-progress-top"><strong>{phase || "Архив загружен"}</strong><span>{progress}%</span></div>
+      <div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }}/></div>
+      <div className="archive-progress-meta"><span>{formatSize(sentBytes)} из {formatSize(totalBytes)}</span><span>{totalBytes ? formatSize(Math.max(0, totalBytes - sentBytes)) + " осталось" : ""}</span></div>
+    </div>}
     {message && <p className="upload-message" role="status">{message}</p>}
-    {items.length > 0 && <div className="upload-list"><div className="upload-list-head"><strong>Видео в архиве</strong><span>{items.filter(item => item.status === "Добавлено в очередь").length} / {items.length}</span></div>{items.map((item, index) => <div className="upload-item" key={index}><div><strong>{item.name.replace(/\.[^.]+$/, "")}</strong><small>{formatSize(item.size)}{item.scheduledAt ? ` · ${new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(new Date(item.scheduledAt))}` : ""}</small></div><span>{item.status}</span></div>)}</div>}
-    <p className="upload-hint">Поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Видео отправляются в очередь последовательно и по умолчанию получают статус «Приватное».</p>
+    <p className="upload-hint">Архив передаётся одним файлом напрямую в Hugging Face Storage. После завершения загрузки серверный Worker распаковывает его; поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Максимум архива — 2 ГБ, суммарный размер распакованных видео — 5 ГБ.</p>
   </section>;
 }
