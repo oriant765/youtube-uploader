@@ -86,7 +86,15 @@ export default function ZipUploader() {
       return;
     }
     setBusy(true);
+    let projectId: string | null = null;
     try {
+      const projectResponse = await fetch("/api/projects", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ archiveName: file.name })
+      });
+      const projectData = await projectResponse.json();
+      if (!projectResponse.ok) throw new Error(projectData.error || "Не удалось создать проект.");
+      projectId = projectData.projectId as string;
       const archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
       const videos = Object.entries(archive).filter(([name, data]) =>
         !name.endsWith("/") && !name.startsWith("__MACOSX/") && !name.split("/").some(part => part.startsWith(".")) &&
@@ -95,6 +103,10 @@ export default function ZipUploader() {
       if (!videos.length) throw new Error("В архиве не найдено видео. Поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV.");
       const totalBytes = videos.reduce((sum, [, data]) => sum + data.length, 0);
       if (totalBytes > 5 * 1024 * 1024 * 1024) throw new Error("Суммарный размер распакованных видео больше 5 ГБ.");
+      await fetch("/api/projects", {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, stage: "uploading", totalVideos: videos.length })
+      });
       const schedule = buildSchedule(videos.length, firstAt, interval, quietEnabled, quietStart, quietEnd);
       setItems(videos.map(([name, data], index) => ({
         name: name.split("/").pop() || name,
@@ -116,7 +128,7 @@ export default function ZipUploader() {
         if (!put.ok) throw new Error(`Ошибка передачи файла ${filename} в хранилище (${put.status}).`);
         const complete = await fetch("/api/uploads/complete", {
           method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key: signed.key, filename, scheduledAt: schedule[i].toISOString() })
+          body: JSON.stringify({ key: signed.key, filename, scheduledAt: schedule[i].toISOString(), projectId })
         });
         const result = await complete.json();
         if (!complete.ok) throw new Error(result.error || `Не удалось добавить ${filename} в очередь.`);
@@ -125,6 +137,12 @@ export default function ZipUploader() {
       }
       setMessage(`Готово: ${videos.length} видео добавлено в очередь по расписанию.`);
     } catch (error) {
+      if (projectId) {
+        await fetch("/api/projects", {
+          method: "PATCH", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ projectId, stage: "failed", error: error instanceof Error ? error.message : "Не удалось обработать архив." })
+        }).catch(() => undefined);
+      }
       setMessage(error instanceof Error ? error.message : "Не удалось обработать архив.");
     } finally {
       setBusy(false);
