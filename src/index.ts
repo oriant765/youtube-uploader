@@ -274,7 +274,7 @@ async function handleArchive(project: ArchiveProject) {
         `INSERT INTO upload_jobs
           (user_id, youtube_account_id, storage_key, original_filename, title, description,
            privacy_status, category_id, status, scheduled_at, project_id, archive_entry_key)
-         VALUES ($1,$2,$3,$4,$5,'','private','20','queued',$6,$7,$8)
+         VALUES ($1,$2,$3,$4,$5,'','public','20','queued',$6,$7,$8)
          ON CONFLICT (project_id, archive_entry_key) WHERE archive_entry_key IS NOT NULL DO NOTHING
          RETURNING id`,
         [project.user_id, account.rows[0].id, key, filename, title, scheduledAt, project.id, entry.fileName]
