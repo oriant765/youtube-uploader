@@ -13,11 +13,13 @@
     "googleapis": "^160.0.0",
     "pg": "^8.16.3",
     "pino": "^9.9.0",
-    "tsx": "^4.20.5"
+    "tsx": "^4.20.5",
+    "yauzl": "^3.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
     "@types/pg": "^8.15.5",
-    "typescript": "^5.9.2"
+    "typescript": "^5.9.2",
+    "@types/yauzl": "^2.10.3"
   }
 }
