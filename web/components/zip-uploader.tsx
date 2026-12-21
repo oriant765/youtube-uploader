@@ -160,7 +160,7 @@ export default function ZipUploader() {
   }
 
   return <section className="upload-panel">
-    <div className="upload-heading"><div><div className="eyebrow"><span className="dot"/> ПАКЕТНАЯ ПУБЛИКАЦИЯ</div><h2>Загрузка видео из ZIP</h2><p>Загрузи архив целиком. Он сохранится в хранилище, а Worker распакует его на сервере и подготовит видео к публикации.</p></div></div>
+    <div className="upload-heading"><div><div className="eyebrow"><span className="dot"/> ПАКЕТНАЯ ПУБЛИКАЦИЯ</div><h2>Загрузка видео из ZIP</h2><p>Загрузи ZIP с Shorts длительностью до 3 минут. Архив сохранится в хранилище, а Worker распакует его на сервере и подготовит видео к публикации.</p></div></div>
     <div className="schedule-settings">
       <div className="schedule-title"><strong>Расписание публикаций</strong><span>Часовой пояс: {timezone}</span></div>
       <label className="schedule-field"><span>Когда начать</span><input type="datetime-local" value={startAt} onChange={event => setStartAt(event.target.value)} disabled={busy}/></label>
@@ -181,6 +181,6 @@ export default function ZipUploader() {
       <div className="archive-progress-meta"><span>{formatSize(sentBytes)} из {formatSize(totalBytes)}</span><span>{totalBytes ? formatSize(Math.max(0, totalBytes - sentBytes)) + " осталось" : ""}</span></div>
     </div>}
     {message && <p className="upload-message" role="status">{message}</p>}
-    <p className="upload-hint">Архив передаётся одним файлом напрямую в storage. После завершения загрузки серверный Worker распаковывает его; поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Максимум архива — 2 ГБ, суммарный размер распакованных видео — 5 ГБ.</p>
+    <p className="upload-hint"><strong>Правила видео:</strong> загружаются Shorts длительностью до 3 минут. Название каждого ролика берётся из имени видеофайла (без расширения). Широкие видео Worker преобразует в вертикальный формат 9:16 с размытым фоном. <br/>Архив передаётся одним файлом напрямую в storage. После завершения загрузки серверный Worker распаковывает его; поддерживаются MP4, MOV, M4V, WEBM, MPEG, AVI, WMV, 3GP и MKV. Максимум архива — 2 ГБ, суммарный размер распакованных видео — 5 ГБ.</p>
   </section>;
 }
