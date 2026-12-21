@@ -321,9 +321,12 @@ async function handleArchive(project: ArchiveProject) {
 async function prepareForShorts(inputFile: string, dir: string): Promise<string> {
   const probe = await execFileAsync("ffprobe", [
     "-v", "error", "-select_streams", "v:0",
-    "-show_entries", "stream=width,height", "-of", "json", inputFile
+    "-show_entries", "stream=width,height:format=duration", "-of", "json", inputFile
   ], { encoding: "utf8", maxBuffer: 1024 * 1024 });
-  const metadata = JSON.parse(probe.stdout) as { streams?: Array<{ width?: number; height?: number }> };
+  const metadata = JSON.parse(probe.stdout) as { streams?: Array<{ width?: number; height?: number }>; format?: { duration?: string } };
+  const duration = Number(metadata.format?.duration);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error("Не удалось определить длительность видео.");
+  if (duration > 180) throw new Error(`Видео длится ${Math.ceil(duration)} секунд. Для Shorts допускается не более 3 минут.`);
   const stream = metadata.streams?.[0];
   const width = Number(stream?.width);
   const height = Number(stream?.height);
