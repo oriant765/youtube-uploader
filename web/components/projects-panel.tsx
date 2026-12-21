@@ -76,7 +76,11 @@ export default function ProjectsPanel() {
           </div>
           <div className="project-progress-line"><span style={{ width: `${project.total_videos ? Math.round((done / project.total_videos) * 100) : project.stage === "completed" ? 100 : 0}%` }}/></div>
           <div className="project-summary">
-            <span>{project.total_videos ? `${project.uploaded_videos} из ${project.total_videos} видео сохранено в хранилище` : project.stage === "archive_uploading" ? "Загрузка ZIP-архива в хранилище" : "Подготовка списка видео"} · {done} опубликовано</span>
+            <span>{project.stage === "completed"
+              ? `✓ Все ${project.total_videos} из ${project.total_videos} видео опубликованы на YouTube. Временные файлы и записи очереди очищены.`
+              : project.total_videos
+                ? `${project.uploaded_videos} из ${project.total_videos} видео сохранено в хранилище · ${done} опубликовано`
+                : project.stage === "archive_uploading" ? "Загрузка ZIP-архива в хранилище" : "Подготовка списка видео"}</span>
             {nextVideo && <span>Следующее: <strong>{nextVideo.title}</strong> · {nextVideo.status === "processing" ? "сейчас" : when(nextVideo.scheduledAt)}</span>}
           </div>
           {project.last_error && <p className="project-error">{project.last_error}</p>}
