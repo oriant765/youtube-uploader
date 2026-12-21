@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
-  S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand, DeleteObjectsCommand
+  S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand
 } from "@aws-sdk/client-s3";
 import yauzl from "yauzl";
 import { google } from "googleapis";
@@ -398,15 +398,10 @@ async function finalizeCompletedProject(projectId: string) {
     }
 
     const keys = [...new Set(jobsResult.rows.map(job => job.storage_key).filter(Boolean))];
-    if (keys.length) {
-      const deleted = await s3.send(new DeleteObjectsCommand({
-        Bucket: bucket,
-        Delete: { Objects: keys.map(Key => ({ Key })), Quiet: false }
-      }));
-      if (deleted.Errors?.length) {
-        throw new Error("Не удалось очистить часть видео из storage: " +
-          deleted.Errors.map(item => item.Key ?? item.Code ?? "unknown").join(", "));
-      }
+    for (let index = 0; index < keys.length; index += 10) {
+      await Promise.all(keys.slice(index, index + 10).map(Key =>
+        s3.send(new DeleteObjectCommand({ Bucket: bucket, Key }))
+      ));
     }
 
     await client.query("DELETE FROM upload_jobs WHERE project_id=$1", [projectId]);
