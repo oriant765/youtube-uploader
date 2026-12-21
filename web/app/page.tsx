@@ -37,6 +37,13 @@ export default async function Home(){
    </section>
    {session?.user && connectedChannel && <ProjectsPanel/>}
   </main>
-  <footer><span>© ORIANT · YOUTUBE UPLOADER</span></footer>
+  <footer>
+   <span>© ORIANT · YOUTUBE UPLOADER</span>
+   <div className="footer-support">
+    <span>Возникли ошибки или вопросы? Обращайтесь:</span>
+    <a href="https://t.me/oriant_oda" target="_blank" rel="noopener noreferrer">Telegram @oriant_oda</a>
+    <a href="mailto:oriant765+support@gmail.com">oriant765+support@gmail.com</a>
+   </div>
+  </footer>
  </div>;
 }
