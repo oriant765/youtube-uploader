@@ -127,7 +127,10 @@ async function claimJob(): Promise<Job | null> {
       `SELECT j.*, a.refresh_token_encrypted, a.token_iv, a.token_tag
          FROM upload_jobs j
          JOIN youtube_accounts a ON a.id = j.youtube_account_id
-        WHERE j.status = 'queued' AND j.scheduled_at <= now()
+        WHERE (
+            (j.status = 'queued' AND j.scheduled_at <= now())
+            OR (j.status = 'processing' AND j.locked_at < now() - interval '5 minutes')
+          )
           AND j.attempts < j.max_attempts
         ORDER BY j.scheduled_at, j.created_at
         LIMIT 1 FOR UPDATE OF j SKIP LOCKED`
@@ -139,7 +142,8 @@ async function claimJob(): Promise<Job | null> {
     }
     await client.query(
       `UPDATE upload_jobs SET status='processing', locked_at=now(),
-        started_at=COALESCE(started_at, now()), attempts=attempts+1, updated_at=now()
+        started_at=CASE WHEN status='queued' THEN now() ELSE COALESCE(started_at, now()) END,
+        attempts=attempts+1, last_error=NULL, updated_at=now()
         WHERE id=$1`,
       [job.id]
     );
@@ -368,8 +372,17 @@ async function upload(job: Job, file: string): Promise<string> {
 
 async function handleJob(job: Job) {
   let temp: { dir: string; file: string } | undefined;
+  let heartbeat: NodeJS.Timeout | undefined;
   try {
     log.info({ jobId: job.id, key: job.storage_key }, "Starting upload");
+    // Keep the processing lease alive during long video conversions and YouTube uploads.
+    heartbeat = setInterval(() => {
+      pool.query(
+        "UPDATE upload_jobs SET locked_at=now(), updated_at=now() WHERE id=$1 AND status='processing'",
+        [job.id]
+      ).catch(error => log.error({ jobId: job.id, error }, "Job heartbeat failed"));
+    }, 60_000);
+    heartbeat.unref();
     temp = await fetchObject(job.storage_key);
     const preparedFile = await prepareForShorts(temp.file, temp.dir);
     const videoId = await upload(job, preparedFile);
@@ -396,6 +409,7 @@ async function handleJob(job: Job) {
     );
     log.error({ jobId: job.id, terminal, error: message }, "Upload failed");
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     if (temp) await rm(temp.dir, { recursive: true, force: true });
   }
 }
