@@ -22,7 +22,7 @@ export default async function Home(){
     )).rows[0]?.channel_title as string | undefined
   : undefined;
  return <div className="shell">
-  <header className="topbar"><a className="brand" href="/"><span className="brand-mark">◉</span><span>ORIANT</span><span className="brand-accent">UPLOADER</span></a>
+  <header className="topbar"><a className="brand" href="/"><span className="brand-mark">◉</span><span>YOUTUBE</span><span className="brand-accent">UPLOADER</span></a>
    <div className="top-actions"><a className="nav-link" href="/privacy">Конфиденциальность</a><a className="nav-link" href="/terms">Условия</a><ThemeToggle/>
    {session?.user?<form action={async()=>{"use server";await signOut();}}><button className="btn">Выйти</button></form>:<form action={async()=>{"use server";await signIn("github");}}><button className="btn primary">Войти через GitHub</button></form>}</div>
   </header>
