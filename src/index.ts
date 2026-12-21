@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
-  S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand
+  S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand, DeleteObjectsCommand
 } from "@aws-sdk/client-s3";
 import yauzl from "yauzl";
 import { google } from "googleapis";
@@ -373,6 +373,62 @@ async function upload(job: Job, file: string): Promise<string> {
   return response.data.id;
 }
 
+async function finalizeCompletedProject(projectId: string) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const projectResult = await client.query<{ total_videos: number; stage: string }>(
+      "SELECT total_videos, stage FROM upload_projects WHERE id=$1 FOR UPDATE",
+      [projectId]
+    );
+    const project = projectResult.rows[0];
+    if (!project || project.stage === "completed" || project.total_videos <= 0) {
+      await client.query("COMMIT");
+      return false;
+    }
+
+    const jobsResult = await client.query<{ storage_key: string; status: string }>(
+      "SELECT storage_key, status FROM upload_jobs WHERE project_id=$1",
+      [projectId]
+    );
+    if (jobsResult.rows.length !== project.total_videos ||
+        jobsResult.rows.some(job => job.status !== "uploaded")) {
+      await client.query("COMMIT");
+      return false;
+    }
+
+    const keys = [...new Set(jobsResult.rows.map(job => job.storage_key).filter(Boolean))];
+    if (keys.length) {
+      const deleted = await s3.send(new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: keys.map(Key => ({ Key })), Quiet: false }
+      }));
+      if (deleted.Errors?.length) {
+        throw new Error("Не удалось очистить часть видео из storage: " +
+          deleted.Errors.map(item => item.Key ?? item.Code ?? "unknown").join(", "));
+      }
+    }
+
+    await client.query("DELETE FROM upload_jobs WHERE project_id=$1", [projectId]);
+    await client.query(
+      `UPDATE upload_projects
+          SET stage='completed', uploaded_videos=total_videos,
+              archive_schedule='[]'::jsonb, archive_storage_key=NULL,
+              archive_size=NULL, last_error=NULL, updated_at=now()
+        WHERE id=$1`,
+      [projectId]
+    );
+    await client.query("COMMIT");
+    log.info({ projectId, videos: keys.length }, "Project completed; temporary video data cleaned");
+    return true;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function handleJob(job: Job) {
   let temp: { dir: string; file: string } | undefined;
   let heartbeat: NodeJS.Timeout | undefined;
@@ -394,10 +450,17 @@ async function handleJob(job: Job) {
         completed_at=now(), locked_at=NULL, last_error=NULL, updated_at=now() WHERE id=$1`,
       [job.id, videoId]
     );
-    if (job.project_id) await pool.query(
-      "UPDATE upload_projects p SET stage = CASE WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$2) THEN $3 WHEN EXISTS (SELECT 1 FROM upload_jobs WHERE project_id=p.id AND status=$4) THEN $5 ELSE $6 END, updated_at=now() WHERE p.id=$1",
-      [job.project_id, "processing", "publishing", "queued", "queued", "completed"]
-    );
+    if (job.project_id) {
+      await pool.query(
+        "UPDATE upload_projects SET stage='publishing', updated_at=now() WHERE id=$1",
+        [job.project_id]
+      );
+      try {
+        await finalizeCompletedProject(job.project_id);
+      } catch (cleanupError) {
+        log.error({ projectId: job.project_id, error: cleanupError }, "Project cleanup deferred; will retry");
+      }
+    }
     log.info({ jobId: job.id, videoId }, "Upload completed");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -437,6 +500,28 @@ async function main() {
   log.info("Worker started");
   while (!stopping) {
     try {
+      const pendingCleanup = await pool.query<{ id: string }>(
+        `SELECT p.id
+           FROM upload_projects p
+          WHERE p.stage <> 'completed'
+            AND p.total_videos > 0
+            AND (SELECT count(*) FROM upload_jobs j WHERE j.project_id=p.id) = p.total_videos
+            AND NOT EXISTS (
+              SELECT 1 FROM upload_jobs j
+               WHERE j.project_id=p.id AND j.status <> 'uploaded'
+            )
+          ORDER BY p.updated_at
+          LIMIT 1`
+      );
+      if (pendingCleanup.rows[0]) {
+        try {
+          await finalizeCompletedProject(pendingCleanup.rows[0].id);
+        } catch (cleanupError) {
+          log.error({ projectId: pendingCleanup.rows[0].id, error: cleanupError }, "Project cleanup retry failed");
+          await new Promise(resolve => setTimeout(resolve, Number(process.env.POLL_INTERVAL_MS ?? 5000)));
+        }
+        continue;
+      }
       const archive = await claimArchive();
       if (archive) await handleArchive(archive);
       else {
