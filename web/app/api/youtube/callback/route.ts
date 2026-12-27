@@ -28,6 +28,14 @@ export async function GET(request: NextRequest) {
     const channelResponse = await youtube.channels.list({ part: ["id", "snippet"], mine: true, maxResults: 1 });
     const channel = channelResponse.data.items?.[0];
     if (!channel?.id) throw new Error("Не удалось определить YouTube-канал Google-аккаунта.");
+    await pool.query(
+      "INSERT INTO youtube_channel_owners (channel_id,user_id) VALUES ($1,$2) ON CONFLICT (channel_id) DO NOTHING",
+      [channel.id, session.user.id]
+    );
+    const owner = await pool.query("SELECT user_id FROM youtube_channel_owners WHERE channel_id=$1", [channel.id]);
+    if (owner.rows[0]?.user_id !== session.user.id) {
+      throw new Error("Этот YouTube-канал уже привязан к другому аккаунту сервиса.");
+    }
     const existing = await pool.query(
       "SELECT refresh_token_encrypted, token_iv, token_tag FROM youtube_accounts WHERE user_id=$1",
       [session.user.id]
