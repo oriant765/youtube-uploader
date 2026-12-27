@@ -28,5 +28,5 @@ export async function hasActiveSubscription(userId: string) {
     "SELECT 1 FROM user_subscriptions WHERE user_id=$1 AND access_until > now() AND resume_required=false",
     [userId]
   );
-  return result.rowCount > 0;
+  return result.rows.length > 0;
 }
