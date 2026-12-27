@@ -75,7 +75,7 @@ export default function SubscriptionPanel() {
         <p>{status?.accessUntil
           ? `${status.hasAccess ? "Доступ до" : "Доступ закончился"}: ${formatDate(status.accessUntil)}`
           : "Бесплатные 24 часа начнутся после успешного подключения YouTube."}</p>
-        <small>69 ₽ · 14 дней · продление вручную, без автосписаний</small>
+        <small style={{ display: "block", marginBottom: "8px" }}>69 ₽ · 14 дней · продление вручную, без автосписаний</small>
       </div>
       {status?.hasAccess && status?.resumeRequired
         ? <button className="btn primary" type="button" disabled={busy || !status.hasAccess} onClick={resume}>{busy ? "Подождите…" : "Возобновить задачи"}</button>
