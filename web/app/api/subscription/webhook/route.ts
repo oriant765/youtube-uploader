@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
            VALUES ($1, now() + interval '14 days', 'paid', true, now())
            ON CONFLICT (user_id) DO UPDATE SET
              access_until=GREATEST(COALESCE(user_subscriptions.access_until,now()),now()) + interval '14 days',
-             access_type='paid', resume_required=true, resume_requested_at=NULL, updated_at=now()`,
+             access_type='paid', resume_required=CASE WHEN COALESCE(user_subscriptions.access_until,now()) <= now() THEN true ELSE user_subscriptions.resume_required END, resume_requested_at=NULL, updated_at=now()`,
           [row.user_id]
         );
       }
