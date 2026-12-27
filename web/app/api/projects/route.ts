@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { hasActiveSubscription } from "@/lib/subscription";
 import { pool } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -7,6 +8,7 @@ export const runtime = "nodejs";
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Необходим вход." }, { status: 401 });
+  if (!(await hasActiveSubscription(session.user.id))) return NextResponse.json({ error: "Подписка не активна. Продли её, чтобы создавать новые задачи." }, { status: 402 });
   const result = await pool.query(
     `SELECT p.id, p.archive_name, p.stage, p.total_videos, p.uploaded_videos,
             p.archive_size, p.last_error, p.created_at, p.updated_at,
