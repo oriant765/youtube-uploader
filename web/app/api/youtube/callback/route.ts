@@ -53,6 +53,13 @@ export async function GET(request: NextRequest) {
        encrypted?.tag ?? existing.rows[0]?.token_tag,
        tokens.scope?.split(" ") ?? []]
     );
+    // Start the one-time 24-hour trial only after a YouTube channel is successfully connected.
+    await pool.query(
+      `INSERT INTO user_subscriptions (user_id, trial_started_at, access_until, access_type)
+       VALUES ($1, now(), now() + interval '24 hours', 'trial')
+       ON CONFLICT (user_id) DO NOTHING`,
+      [session.user.id]
+    );
     const response = NextResponse.redirect(new URL("/", request.url));
     response.cookies.delete("youtube_oauth_state");
     return response;
