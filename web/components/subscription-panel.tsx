@@ -76,7 +76,7 @@ export default function SubscriptionPanel() {
           : "Бесплатные 24 часа начнутся после успешного подключения YouTube."}</p>
         <small>69 ₽ · 14 дней · продление вручную, без автосписаний</small>
       </div>
-      {status?.resumeRequired
+      {status?.hasAccess && status?.resumeRequired
         ? <button className="btn primary" type="button" disabled={busy || !status.hasAccess} onClick={resume}>{busy ? "Подождите…" : "Возобновить задачи"}</button>
         : <button className="btn primary" type="button" disabled={busy} onClick={pay}>{busy ? "Переходим к оплате…" : status?.hasAccess ? "Продлить подписку" : "Оплатить 14 дней — 69 ₽"}</button>}
     </div>
