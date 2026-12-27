@@ -127,10 +127,13 @@ async function claimJob(): Promise<Job | null> {
       `SELECT j.*, a.refresh_token_encrypted, a.token_iv, a.token_tag
          FROM upload_jobs j
          JOIN youtube_accounts a ON a.id = j.youtube_account_id
+         JOIN user_subscriptions s ON s.user_id = j.user_id
         WHERE (
             (j.status = 'queued' AND j.scheduled_at <= now())
             OR (j.status = 'processing' AND j.locked_at < now() - interval '5 minutes')
           )
+          AND s.access_until > now()
+          AND s.resume_required = false
           AND j.attempts < j.max_attempts
         ORDER BY j.scheduled_at, j.created_at
         LIMIT 1 FOR UPDATE OF j SKIP LOCKED`
