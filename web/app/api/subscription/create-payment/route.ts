@@ -34,7 +34,7 @@ export async function POST() {
         amount: { value: "69.00", currency: "RUB" },
         capture: true,
         confirmation: { type: "redirect", return_url: new URL("/?payment=return", baseUrl).toString() },
-        description: "Подписка YouTube Uploader на 14 дней",
+        description: "Оплата подписки в сервисе YouTube Uploader 14 дней",
         metadata: { userId: session.user.id, localPaymentId: saved.rows[0].id }
       })
     });
