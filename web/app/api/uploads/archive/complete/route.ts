@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { auth } from "@/auth";
+import { hasActiveSubscription } from "@/lib/subscription";
 import { pool } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -8,6 +9,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Необходим вход." }, { status: 401 });
+  if (!(await hasActiveSubscription(session.user.id))) return NextResponse.json({ error: "Подписка не активна. Продли её, чтобы создавать новые задачи." }, { status: 402 });
   const body = await request.json().catch(() => null) as { projectId?: string; key?: string } | null;
   const projectId = typeof body?.projectId === "string" ? body.projectId : "";
   const key = typeof body?.key === "string" ? body.key : "";
