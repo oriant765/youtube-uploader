@@ -7,6 +7,7 @@ type Status = {
   accessUntil: string | null;
   accessType: "trial" | "paid" | null;
   resumeRequired: boolean;
+  latestPayment: { status: string; paidAt: string | null } | null;
 };
 
 function formatDate(value: string) {
@@ -33,7 +34,7 @@ export default function SubscriptionPanel() {
       } catch { /* Retry on the next poll. */ }
     };
     void load();
-    const timer = window.setInterval(() => void load(), 30000);
+    const timer = window.setInterval(() => void load(), 15000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
 
@@ -80,7 +81,9 @@ export default function SubscriptionPanel() {
         ? <button className="btn primary" type="button" disabled={busy || !status.hasAccess} onClick={resume}>{busy ? "Подождите…" : "Возобновить задачи"}</button>
         : <button className="btn primary" type="button" disabled={busy} onClick={pay}>{busy ? "Переходим к оплате…" : status?.hasAccess ? "Продлить подписку" : "Оплатить 14 дней — 69 ₽"}</button>}
     </div>
-    {status?.resumeRequired && <p className="subscription-note">Оплата прошла. Нажми «Возобновить задачи», чтобы снова запустить ожидающие публикации. Уже начатые загрузки завершаются, а распаковка архивов продолжается независимо от подписки.</p>}
+    {status?.latestPayment?.status === "succeeded" && <p className="subscription-note">Оплата подтверждена YooKassa. Подписка обновлена.</p>}
+    {status?.latestPayment?.status === "pending" && <p className="subscription-note">Ожидаем подтверждение оплаты. Статус автоматически перепроверяется у YooKassa.</p>}
+    {status?.resumeRequired && <p className="subscription-note">Нажми «Возобновить задачи», чтобы снова запустить ожидающие публикации. Уже начатые загрузки завершаются, а распаковка архивов продолжается независимо от подписки.</p>}
     {error && <p className="project-error">{error}</p>}
   </section>;
 }
