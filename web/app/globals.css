@@ -161,3 +161,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:20px;pa
 .channel-avatar-orbit{width:74px;height:74px;border-radius:22px;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.2);transform:rotate(8deg)}
 .account-icon{overflow:hidden}.account-icon img{width:100%;height:100%;object-fit:cover;display:block}
 @media(max-width:680px){.channel-avatar-orbit{width:64px;height:64px;border-radius:19px}}
+
+/* Let the connected channel avatar fill the entire orbit tile. */
+.art-core:has(.channel-avatar-orbit){overflow:hidden;padding:0;background:transparent}
+.art-core .channel-avatar-orbit{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;border-radius:inherit;transform:none;box-shadow:none}
