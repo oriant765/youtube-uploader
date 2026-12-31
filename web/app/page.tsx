@@ -18,9 +18,12 @@ export default async function Home() {
   const session = await auth();
   const connectedChannel = session?.user?.id
     ? (await pool.query(
-        "SELECT channel_title FROM youtube_accounts WHERE user_id=$1 LIMIT 1",
+        "SELECT channel_title, channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1",
         [session.user.id]
       )).rows[0]?.channel_title as string | undefined
+    : undefined;
+  const connectedChannelAvatar = session?.user?.id
+    ? (await pool.query("SELECT channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1", [session.user.id])).rows[0]?.channel_thumbnail_url as string | undefined
     : undefined;
   const connected = Boolean(session?.user && connectedChannel);
 
@@ -31,7 +34,7 @@ export default async function Home() {
           <span className="brand-mark"><span /></span>
           <span className="brand-word">ORI<span>ANT</span></span>
           <span className="brand-divider" />
-          <span className="brand-product">ВИДЕОАПЛОАДЕР</span>
+          <span className="brand-product">VIDEO UPLOADER</span>
         </a>
         <div className="top-actions">
           <span className="topbar-status" aria-label="Система онлайн"><i /></span>
@@ -46,7 +49,7 @@ export default async function Home() {
       <main className="main-content">
         <section className="hero">
           <div className="hero-copy">
-            <div className="eyebrow"><span className="dot" /> ORIANT WORKSPACE <span className="eyebrow-index">/ 01</span></div>
+            <div className="eyebrow"><span className="dot" /> ORIANT WORKSPACE</div>
             {session?.user ? <>
               <h1>Твоя видео-<br /><em>лаборатория.</em></h1>
               <p>Привет, {session.user.name ?? "пользователь"}. Управляй публикациями, расписанием и обработкой видео в одном пространстве.</p>
@@ -58,7 +61,7 @@ export default async function Home() {
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
-            <div className="art-core"><div className="youtube-mark"><span /></div></div>
+            <div className="art-core">{connectedChannelAvatar ? <img className="channel-avatar-orbit" src={connectedChannelAvatar} alt="Аватар YouTube-канала" /> : <div className="youtube-mark"><span /></div>}</div>
             <span className="art-tag tag-top">AUTOMATED / 24·7</span>
             <span className="art-tag tag-bottom">ORIANT</span>
             <span className="art-cross cross-a">+</span><span className="art-cross cross-b">+</span>
@@ -76,7 +79,7 @@ export default async function Home() {
           <section className="hero-panel">
             {session?.user ? connectedChannel ? <>
               <div className="account-card">
-                <div className="account-icon">YT</div>
+                <div className="account-icon">{connectedChannelAvatar ? <img src={connectedChannelAvatar} alt="" /> : "YT"}</div>
                 <div className="account-copy"><span className="field-label">CONNECTED CHANNEL</span><h2>{connectedChannel}</h2><p>Канал успешно связан с твоим аккаунтом.</p></div>
                 <span className="account-check">✓</span>
               </div>
