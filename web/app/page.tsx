@@ -31,10 +31,10 @@ export default async function Home() {
           <span className="brand-mark"><span /></span>
           <span className="brand-word">ORI<span>ANT</span></span>
           <span className="brand-divider" />
-          <span className="brand-product">VIDEO STUDIO</span>
+          <span className="brand-product">ВИДЕОАПЛОАДЕР</span>
         </a>
         <div className="top-actions">
-          <span className="topbar-status"><i /> SYSTEM ONLINE</span>
+          <span className="topbar-status" aria-label="Система онлайн"><i /></span>
           <a className="nav-link" href="/privacy">Конфиденциальность</a>
           <a className="nav-link" href="/terms">Условия</a>
           <ThemeToggle />
@@ -43,7 +43,6 @@ export default async function Home() {
             : <form action={async () => { "use server"; await signIn("github"); }}><button className="btn primary" type="submit">Войти</button></form>}
         </div>
       </header>
-
       <main className="main-content">
         <section className="hero">
           <div className="hero-copy">
@@ -55,24 +54,20 @@ export default async function Home() {
               <h1>Публикуй<br /><em>без рутины.</em></h1>
               <p>Пакетная загрузка, умное расписание и автоматическая публикация Shorts на YouTube. Всё в одном рабочем пространстве.</p>
             </>}
-            <div className="hero-meta">
-              <span><b>01</b> UPLOAD</span><span><b>02</b> PROCESS</span><span><b>03</b> PUBLISH</span>
-            </div>
+            <div className="hero-meta"><span>UPLOAD</span><span>PROCESS</span><span>PUBLISH</span></div>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
-            <div className="art-core"><div className="play-shape" /><span>VIDEO<br />FLOW</span></div>
+            <div className="art-core"><div className="youtube-mark"><span /></div></div>
             <span className="art-tag tag-top">AUTOMATED / 24·7</span>
-            <span className="art-tag tag-bottom">ORI — 001</span>
+            <span className="art-tag tag-bottom">ORIANT</span>
             <span className="art-cross cross-a">+</span><span className="art-cross cross-b">+</span>
           </div>
         </section>
-
         <div className="workspace-label">
-          <div><span className="section-kicker">WORKSPACE</span><span className="workspace-title">Рабочая область</span></div>
+          <div><span className="section-kicker">WORKSPACE</span></div>
           <span className="workspace-date">{connected ? "КАНАЛ ПОДКЛЮЧЁН" : "НАЧНИ РАБОТУ"}</span>
         </div>
-
         <section className="dashboard-section">
           {session?.user && connectedChannel && <div className="dashboard-section-heading">
             <div><div className="eyebrow"><span className="dot" /> ACCOUNT STATUS</div><h2>Подключение активно</h2><p>Твой YouTube-канал готов к пакетной публикации.</p></div>
@@ -95,10 +90,8 @@ export default async function Home() {
           </section>
           {connected && <div className="tools-grid"><SubscriptionPanel /><ZipUploader /></div>}
         </section>
-
         {connected && <ProjectsPanel />}
       </main>
-
       <footer>
         <div className="footer-brand"><span className="brand-mark"><span /></span><span>ORI<span>ANT</span> / VIDEO STUDIO</span></div>
         <div className="footer-support"><span>Нужна помощь?</span><a href="https://t.me/oriant_oda" target="_blank" rel="noopener noreferrer">Telegram @oriant_oda</a><a href="mailto:oriant765@hotmail.com">oriant765@hotmail.com</a></div>
