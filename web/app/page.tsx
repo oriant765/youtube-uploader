@@ -20,7 +20,7 @@ export default async function Home() {
   if (session?.user?.id) {
     await pool.query("ALTER TABLE youtube_accounts ADD COLUMN IF NOT EXISTS channel_thumbnail_url TEXT");
   }
-  const githubLogin = (session?.user as (typeof session.user & { githubLogin?: string }) | undefined)?.githubLogin ?? session?.user?.name ?? "пользователь";
+  const githubLogin = (session?.user as ({ githubLogin?: string; name?: string | null } | undefined))?.githubLogin ?? session?.user?.name ?? "пользователь";
   const connectedAccount = session?.user?.id
     ? (await pool.query(
         "SELECT channel_title, channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1",
