@@ -165,3 +165,8 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:20px;pa
 /* Let the connected channel avatar fill the entire orbit tile. */
 .art-core:has(.channel-avatar-orbit){overflow:hidden;padding:0;background:transparent}
 .art-core .channel-avatar-orbit{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;border-radius:inherit;transform:none;box-shadow:none}
+
+/* Avatar loading fallback and consistent full-tile sizing. */
+.channel-avatar-orbit.channel-avatar-fallback{display:grid;place-items:center;width:100%;height:100%;border-radius:inherit;background:#e62117;color:#fff;font:800 30px Manrope,ui-sans-serif,sans-serif;letter-spacing:-.06em;transform:none;box-shadow:none}
+.account-icon .channel-avatar-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.account-icon .channel-avatar-fallback{display:grid;place-items:center;width:100%;height:100%;border-radius:inherit;background:#e62117;color:#fff;font-size:13px;font-weight:800}
