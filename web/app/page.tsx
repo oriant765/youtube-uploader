@@ -5,6 +5,7 @@ import ThemeToggle from "@/components/theme-toggle";
 import ZipUploader from "@/components/zip-uploader";
 import ProjectsPanel from "@/components/projects-panel";
 import SubscriptionPanel from "@/components/subscription-panel";
+import ChannelAvatar from "@/components/channel-avatar";
 
 async function disconnectYouTube() {
   "use server";
@@ -63,7 +64,7 @@ export default async function Home() {
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" />
-            <div className="art-core">{connectedChannelAvatar ? <img className="channel-avatar-orbit" src={connectedChannelAvatar} alt="Аватар YouTube-канала" /> : <div className="youtube-mark"><span /></div>}</div>
+            <div className="art-core">{connectedChannelAvatar ? <ChannelAvatar className="channel-avatar-orbit" src={connectedChannelAvatar} /> : <div className="youtube-mark"><span /></div>}</div>
             <span className="art-tag tag-top">AUTOMATED / 24·7</span>
             <span className="art-tag tag-bottom">ORIANT</span>
             <span className="art-cross cross-a">+</span><span className="art-cross cross-b">+</span>
@@ -81,7 +82,7 @@ export default async function Home() {
           <section className="hero-panel">
             {session?.user ? connectedChannel ? <>
               <div className="account-card">
-                <div className="account-icon">{connectedChannelAvatar ? <img src={connectedChannelAvatar} alt="" /> : "YT"}</div>
+                <div className="account-icon"><ChannelAvatar className="channel-avatar-image" src={connectedChannelAvatar} alt="Аватар YouTube-канала" /></div>
                 <div className="account-copy"><span className="field-label">CONNECTED CHANNEL</span><h2>{connectedChannel}</h2><p>Канал успешно связан с твоим аккаунтом.</p></div>
                 <span className="account-check">✓</span>
               </div>
