@@ -70,7 +70,7 @@ export default function ProjectsPanel() {
               const isDone = project.stage === "completed" || (currentStage >= 0 && index < currentStage);
               const isCurrent = project.stage === key;
               return <div className={`project-step ${isDone ? "done" : ""} ${isCurrent ? "current" : ""} ${project.stage === "failed" && index === Math.max(0, currentStage) ? "failed" : ""}`} key={key}>
-                <span className="step-marker">{isDone ? "✓" : index + 1}</span><span>{title}</span>
+                <span className="step-marker">{isDone ? "" : index + 1}</span><span>{title}</span>
               </div>;
             })}
           </div>
