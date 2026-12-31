@@ -45,17 +45,19 @@ export async function GET(request: NextRequest) {
       throw new Error("Google не вернул refresh token. Повторите подключение и подтвердите доступ.");
     }
     const encrypted = refreshToken ? encryptRefreshToken(refreshToken) : null;
+    await pool.query("ALTER TABLE youtube_accounts ADD COLUMN IF NOT EXISTS channel_thumbnail_url TEXT");
+    const channelThumbnail = channel.snippet?.thumbnails?.high?.url ?? channel.snippet?.thumbnails?.medium?.url ?? channel.snippet?.thumbnails?.default?.url ?? null;
     await pool.query(
       `INSERT INTO youtube_accounts
-        (user_id, channel_id, channel_title, refresh_token_encrypted, token_iv, token_tag, scopes, connected_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now())
+        (user_id, channel_id, channel_title, channel_thumbnail_url, refresh_token_encrypted, token_iv, token_tag, scopes, connected_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now())
        ON CONFLICT (user_id) DO UPDATE SET
-         channel_id=EXCLUDED.channel_id, channel_title=EXCLUDED.channel_title,
+         channel_id=EXCLUDED.channel_id, channel_title=EXCLUDED.channel_title, channel_thumbnail_url=EXCLUDED.channel_thumbnail_url,
          refresh_token_encrypted=COALESCE(EXCLUDED.refresh_token_encrypted, youtube_accounts.refresh_token_encrypted),
          token_iv=COALESCE(EXCLUDED.token_iv, youtube_accounts.token_iv),
          token_tag=COALESCE(EXCLUDED.token_tag, youtube_accounts.token_tag),
          scopes=EXCLUDED.scopes, updated_at=now()`,
-      [session.user.id, channel.id, channel.snippet?.title ?? "YouTube channel",
+      [session.user.id, channel.id, channel.snippet?.title ?? "YouTube channel", channelThumbnail,
        encrypted?.encrypted ?? existing.rows[0]?.refresh_token_encrypted,
        encrypted?.iv ?? existing.rows[0]?.token_iv,
        encrypted?.tag ?? existing.rows[0]?.token_tag,
