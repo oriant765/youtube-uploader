@@ -16,6 +16,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account?.provider === "github" && profile && "id" in profile) {
         const githubId = String(profile.id);
         const login = String(profile.login ?? token.name ?? "github-user");
+        token.githubLogin = login;
         const avatar = typeof profile.avatar_url === "string" ? profile.avatar_url : null;
         const result = await pool.query(
           `INSERT INTO users (github_id, github_login, github_avatar_url, last_login_at)
@@ -30,8 +31,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     async session({ session, token }) {
-      if (session.user && typeof token.appUserId === "string") {
-        (session.user as typeof session.user & { id: string }).id = token.appUserId;
+      if (session.user) {
+        if (typeof token.appUserId === "string") (session.user as typeof session.user & { id: string }).id = token.appUserId;
+        if (typeof token.githubLogin === "string") (session.user as typeof session.user & { githubLogin: string }).githubLogin = token.githubLogin;
       }
       return session;
     }
