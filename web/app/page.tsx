@@ -20,6 +20,7 @@ export default async function Home() {
   if (session?.user?.id) {
     await pool.query("ALTER TABLE youtube_accounts ADD COLUMN IF NOT EXISTS channel_thumbnail_url TEXT");
   }
+  const githubLogin = (session?.user as (typeof session.user & { githubLogin?: string }) | undefined)?.githubLogin ?? session?.user?.name ?? "пользователь";
   const connectedAccount = session?.user?.id
     ? (await pool.query(
         "SELECT channel_title, channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1",
@@ -54,7 +55,7 @@ export default async function Home() {
           <div className="hero-copy">
             <div className="eyebrow"><span className="dot" /> ORIANT WORKSPACE</div>
             {session?.user ? <>
-              <h1>Твоя видео-<br /><em>лаборатория.</em></h1>
+              <h1>Привет,<br /><em>{githubLogin}.</em></h1>
               <p>Привет, {session.user.name ?? "пользователь"}. Управляй публикациями, расписанием и обработкой видео в одном пространстве.</p>
             </> : <>
               <h1>Публикуй<br /><em>без рутины.</em></h1>
