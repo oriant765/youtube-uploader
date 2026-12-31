@@ -16,15 +16,17 @@ async function disconnectYouTube() {
 
 export default async function Home() {
   const session = await auth();
-  const connectedChannel = session?.user?.id
+  if (session?.user?.id) {
+    await pool.query("ALTER TABLE youtube_accounts ADD COLUMN IF NOT EXISTS channel_thumbnail_url TEXT");
+  }
+  const connectedAccount = session?.user?.id
     ? (await pool.query(
         "SELECT channel_title, channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1",
         [session.user.id]
-      )).rows[0]?.channel_title as string | undefined
+      )).rows[0]
     : undefined;
-  const connectedChannelAvatar = session?.user?.id
-    ? (await pool.query("SELECT channel_thumbnail_url FROM youtube_accounts WHERE user_id=$1 LIMIT 1", [session.user.id])).rows[0]?.channel_thumbnail_url as string | undefined
-    : undefined;
+  const connectedChannel = connectedAccount?.channel_title as string | undefined;
+  const connectedChannelAvatar = connectedAccount?.channel_thumbnail_url as string | undefined;
   const connected = Boolean(session?.user && connectedChannel);
 
   return (
