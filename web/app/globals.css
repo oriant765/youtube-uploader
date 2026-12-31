@@ -156,3 +156,8 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:20px;pa
 .youtube-mark span{width:0;height:0;border-top:10px solid transparent;border-bottom:10px solid transparent;border-left:16px solid #e62117;margin-left:4px}
 .art-core{gap:0}
 @media(max-width:680px){.hero-meta{gap:15px}.brand-product{font-size:8px}}
+
+/* Connected YouTube channel avatar */
+.channel-avatar-orbit{width:74px;height:74px;border-radius:22px;object-fit:cover;box-shadow:0 10px 30px rgba(0,0,0,.2);transform:rotate(8deg)}
+.account-icon{overflow:hidden}.account-icon img{width:100%;height:100%;object-fit:cover;display:block}
+@media(max-width:680px){.channel-avatar-orbit{width:64px;height:64px;border-radius:19px}}
