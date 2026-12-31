@@ -55,7 +55,7 @@ export default async function Home() {
           <div className="hero-copy">
             <div className="eyebrow"><span className="dot" /> ORIANT WORKSPACE</div>
             {session?.user ? <>
-              <h1>Привет,<br /><em>{githubLogin}.</em></h1>
+              <h1>Привет,<br /><em>{githubLogin}</em></h1>
               <p>Привет, {session.user.name ?? "пользователь"}. Управляй публикациями, расписанием и обработкой видео в одном пространстве.</p>
             </> : <>
               <h1>Публикуй<br /><em>без рутины.</em></h1>
